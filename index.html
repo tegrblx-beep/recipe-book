@@ -44,6 +44,11 @@ dialog{background:var(--page);color:var(--ink);border:8px solid var(--cover);bor
 .mini{display:grid;gap:2px}.mini span{width:44px;height:44px;border:1px solid var(--line);font-size:10px;line-height:1.1;overflow:hidden;overflow-wrap:anywhere}
 .locked .chips span,.locked .combo input,.locked .mc button{cursor:pointer}
 .locked .share{display:none}
+.chips{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(240px,100%),1fr));gap:10px}
+.chips span{display:flex;align-items:center;gap:8px;margin:0;padding:7px 7px 7px 14px;border-radius:10px;background:var(--field);overflow-wrap:anywhere}
+.chips button{flex:none;min-width:36px;height:36px;border-radius:18px;background:transparent;font-size:14px;padding:0 10px}
+.chips .lk{margin-left:auto}.chips .lk.shut{background:var(--cover);border-color:var(--cover);color:#f6ecd6}
+.chips button:last-child:hover{background:#a8323e;border-color:#a8323e;color:#fff}
 </style></head><body>
 <main class="book"><div class="pg left"><h1>My Recipe Book</h1><div id="books"><button data-mode="private">Private book</button><button data-mode="global">Global book</button></div><div class="toc" id="toc"></div></div>
 <div class="pg right"><div id="status">Opening the book…</div><div id="page"></div></div></main>
@@ -97,7 +102,7 @@ function itemsPage(){
  add.onkeydown=e=>{if(e.key==='Enter')go()};
  $('page').replaceChildren(h('h2',{textContent:'Items'}),h('div',{className:'bar'},add,h('button',{textContent:'+ Add item',onclick:go})),h('div',{className:'bar'},find),h('div',{className:'bar'},h('button',{textContent:'🔒 Lock all',onclick:()=>setSecret(allItems(),true)}),h('button',{textContent:'🔓 Unlock all',onclick:()=>setSecret(allItems(),false)})),h('p',{}),h('div',{className:'chips',id:'items'}));drawItems();
 }
-function drawItems(){if(!$('items'))return;const q=$('find').value.toLowerCase(),l=allItems().filter(t=>shown(t).toLowerCase().includes(q));$('items').replaceChildren(...(l.length?l.map(t=>h('span',{},shown(t)+' ',h('button',{textContent:isSecret(t)?'🔒 Locked':'🔓 Unlocked',title:'Tap to lock or unlock',onclick:()=>setSecret([t],!isSecret(t))}),danger('✕',()=>{secs.forEach(s=>{s.hidden=[...(s.hidden||[]),t];s.extra=(s.extra||[]).filter(y=>y!==t);save(s)});drawItems()}))):['No items to show.']))}
+function drawItems(){if(!$('items'))return;const q=$('find').value.toLowerCase(),l=allItems().filter(t=>shown(t).toLowerCase().includes(q));$('items').replaceChildren(...(l.length?l.map(t=>h('span',{},shown(t)+' ',h('button',{textContent:isSecret(t)?'🔒 Locked':'🔓 Unlocked',title:'Tap to lock or unlock',className:isSecret(t)?'lk shut':'lk',onclick:()=>setSecret([t],!isSecret(t))}),danger('✕',()=>{secs.forEach(s=>{s.hidden=[...(s.hidden||[]),t];s.extra=(s.extra||[]).filter(y=>y!==t);save(s)});drawItems()}))):['No items to show.']))}
 function closeMenus(){document.querySelectorAll('.menu').forEach(m=>m.remove())}
 document.addEventListener('click',e=>{if(!e.target.closest('.f'))closeMenus()});
 
