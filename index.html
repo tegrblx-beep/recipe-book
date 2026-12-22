@@ -43,6 +43,7 @@ dialog{background:var(--page);color:var(--ink);border:8px solid var(--cover);bor
 .recipe{border-bottom:1px dashed var(--line);padding:8px 0}.line{display:flex;flex-wrap:wrap;gap:8px;align-items:center;overflow-x:auto}
 .mini{display:grid;gap:2px}.mini span{width:44px;height:44px;border:1px solid var(--line);font-size:10px;line-height:1.1;overflow:hidden;overflow-wrap:anywhere}
 .locked .chips span,.locked .combo input,.locked .mc button{cursor:pointer}
+.locked .share{display:none}
 </style></head><body>
 <main class="book"><div class="pg left"><h1>My Recipe Book</h1><div id="books"><button data-mode="private">Private book</button><button data-mode="global">Global book</button></div><div class="toc" id="toc"></div></div>
 <div class="pg right"><div id="status">Opening the book…</div><div id="page"></div></div></main>
@@ -94,9 +95,9 @@ function itemsPage(){
   if(!secs.length){$('status').textContent='Make a section first, then add items.';return}
   secs.forEach(s=>{s.hidden=(s.hidden||[]).filter(y=>y!==t);s.extra=[...new Set([...(s.extra||[]),t])];save(s)});add.value='';drawItems();add.focus()};
  add.onkeydown=e=>{if(e.key==='Enter')go()};
- $('page').replaceChildren(h('h2',{textContent:'Items'}),h('div',{className:'bar'},add,h('button',{textContent:'+ Add item',onclick:go})),h('div',{className:'bar'},find),h('p',{}),h('div',{className:'chips',id:'items'}));drawItems();
+ $('page').replaceChildren(h('h2',{textContent:'Items'}),h('div',{className:'bar'},add,h('button',{textContent:'+ Add item',onclick:go})),h('div',{className:'bar'},find),h('div',{className:'bar'},h('button',{textContent:'🔒 Lock all',onclick:()=>setSecret(allItems(),true)}),h('button',{textContent:'🔓 Unlock all',onclick:()=>setSecret(allItems(),false)})),h('p',{}),h('div',{className:'chips',id:'items'}));drawItems();
 }
-function drawItems(){if(!$('items'))return;const q=$('find').value.toLowerCase(),l=allItems().filter(t=>t.toLowerCase().includes(q));$('items').replaceChildren(...(l.length?l.map(t=>h('span',{},t+' ',danger('✕',()=>{secs.forEach(s=>{s.hidden=[...(s.hidden||[]),t];s.extra=(s.extra||[]).filter(y=>y!==t);save(s)});drawItems()}))):['No items to show.']))}
+function drawItems(){if(!$('items'))return;const q=$('find').value.toLowerCase(),l=allItems().filter(t=>shown(t).toLowerCase().includes(q));$('items').replaceChildren(...(l.length?l.map(t=>h('span',{},shown(t)+' ',h('button',{textContent:isSecret(t)?'🔒 Locked':'🔓 Unlocked',title:'Tap to lock or unlock',onclick:()=>setSecret([t],!isSecret(t))}),danger('✕',()=>{secs.forEach(s=>{s.hidden=[...(s.hidden||[]),t];s.extra=(s.extra||[]).filter(y=>y!==t);save(s)});drawItems()}))):['No items to show.']))}
 function closeMenus(){document.querySelectorAll('.menu').forEach(m=>m.remove())}
 document.addEventListener('click',e=>{if(!e.target.closest('.f'))closeMenus()});
 
@@ -146,7 +147,7 @@ function field(s,r,b){
  const arrow=h('button',{textContent:'▾',ariaLabel:'Choose an item for '+b.name});
  arrow.onclick=()=>{
   const open=wrap.querySelector('.menu');closeMenus();if(open)return;
-  const l=allItems(),list=h('div',{});
+  const l=allItems().filter(n=>!locked||!isSecret(n)),list=h('div',{});
   const q=h('input',{placeholder:'Search items',ariaLabel:'Search items'});
   const fill=()=>{const m=l.filter(t=>t.toLowerCase().includes(q.value.toLowerCase()));list.replaceChildren(...(m.length?m.map(t=>h('button',{textContent:t,onclick:()=>{input.value=t;set(t);closeMenus()}})):[h('button',{textContent:l.length?'No matching items':'No items yet, type one',onclick:closeMenus})]))};
   q.oninput=fill;fill();
@@ -184,10 +185,11 @@ function draw(){
  if(cur==='items'){itemsPage();return}
  const p=$('page');if(!cur){p.replaceChildren('Make a section to start writing.');return}
  const s=cur;
- const find=h('input',{placeholder:'Search recipes in '+s.name,ariaLabel:'Search recipes',className:'wide',oninput:()=>p.querySelectorAll('.row').forEach(e=>{e.hidden=!Object.values(e._d.v).flatMap(vals).join(' ').toLowerCase().includes(find.value.toLowerCase())})});
- const addRow=()=>{s.rows.push({v:{}});save(s);draw();[...p.querySelectorAll('.row')].pop().querySelector('input').focus()};
+ const find=h('input',{placeholder:'Search recipes in '+s.name,ariaLabel:'Search recipes',className:'wide',oninput:()=>p.querySelectorAll('.row').forEach(e=>{e.hidden=!Object.values(e._d.v).flatMap(vals).map(shown).join(' ').toLowerCase().includes(find.value.toLowerCase())})});
+ const addRow=()=>{s.rows.push({id:uid(),v:{}});save(s);draw();[...p.querySelectorAll('.row')].pop().querySelector('input').focus()};
  p.replaceChildren(h('h2',{textContent:s.name+' ('+s.rows.length+')'}),h('div',{className:'bar top'},h('button',{textContent:'+ Add recipe',className:'on',onclick:addRow}),h('button',{textContent:'Edit section',onclick:()=>editor(s)})),find,...(s.rows.length?[]:[h('p',{textContent:'No recipes yet. Add your first one.'})]),...s.rows.map(r=>sortable(h('div',{className:'row'},
   ...s.boxes.flatMap(b=>[...(b.sym?[h('span',{className:'sym',textContent:b.sym})]:[]),field(s,r,b)]),
+  ...(col?[h('label',{className:'share'},h('input',{type:'checkbox',checked:r.private!==false,onchange:e=>{r.private=e.target.checked;save(s)}}),' Happen in private?')]:[]),
   danger('✕',()=>{s.rows.splice(s.rows.indexOf(r),1);save(s);draw()})),'row',r,list=>{s.rows=list;save(s);draw()})),
   h('div',{className:'bar'},
    h('button',{textContent:'+ Add recipe',onclick:addRow}),
@@ -225,6 +227,38 @@ function editor(s){
   h('button',{textContent:'Cancel',onclick:draw})));
  show();
 }
+let incoming=null;
+function pull(list){
+ let st={};try{st=JSON.parse(localStorage.getItem('sync'))||{}}catch(e){}
+ const before=JSON.stringify(secs),key=r=>r.id||'h'+JSON.stringify(r.v);
+ for(const g of list){
+  const def=JSON.stringify([g.name,g.boxes]);let p=secs.find(s=>s.id===g.id);
+  if(!p){if(st[g.id])continue;p={id:g.id,name:g.name,order:g.order,boxes:g.boxes,rows:[]};secs.push(p)}
+  const k=st[g.id]||(st[g.id]={def:'',rows:{}});
+  if(k.def!==def){
+   for(const r of p.rows)if(!r.g)p.boxes.forEach((b,i)=>{const n=g.boxes[i];if(n&&b.id in r.v&&!g.boxes.some(x=>x.id===b.id)){r.v[n.id]=r.v[b.id];delete r.v[b.id]}});
+   p.name=g.name;p.boxes=g.boxes;k.def=def}
+  p.extra=[...new Set([...(p.extra||[]),...(g.extra||[])])];
+  const sec=JSON.stringify(g.secret||[]);if(k.secret!==sec){p.secret=g.secret||[];k.secret=sec}
+  const on={};for(const r of g.rows)if(r.private!==false&&Object.values(r.v).flatMap(vals).some(Boolean))on[key(r)]=r;
+  p.rows=p.rows.filter(r=>!r.g||on[r.g]);
+  for(const id in k.rows)if(!on[id])delete k.rows[id];
+  for(const id in on){const j=JSON.stringify(on[id].v);if(k.rows[id]===j)continue;
+   const mine=p.rows.find(r=>r.g===id);if(mine)mine.v=JSON.parse(j);else p.rows.push({g:id,v:JSON.parse(j)});k.rows[id]=j}
+ }
+ for(const id in st)if(!list.some(g=>g.id===id)){const p=secs.find(s=>s.id===id);
+  if(p){p.rows=p.rows.filter(r=>!r.g);if(!p.rows.length)secs.splice(secs.indexOf(p),1)}delete st[id]}
+ try{localStorage.setItem('book',JSON.stringify(secs));localStorage.setItem('sync',JSON.stringify(st))}catch(e){$('status').textContent='Couldn’t copy global recipes into your private book.'}
+ fresh=false;
+ if(before!==JSON.stringify(secs)){if(cur!=='items')cur=secs.find(s=>s.id===cur?.id)||secs[0];draw()}
+}
+setInterval(()=>{
+ if(!incoming||!ready||Object.keys(timers).length||document.querySelector('.menu,.prev,#info[open],input:focus:not([readonly]),textarea:focus:not([readonly]),select:focus'))return;
+ const list=incoming;incoming=null;pull(list);
+},800);
+const isSecret=n=>secs.some(s=>s.secret?.includes((n||'').trim()));
+const shown=n=>locked&&isSecret(n)?'???':n;
+function setSecret(names,on){secs.forEach(s=>{s.secret=on?[...new Set([...(s.secret||[]),...names])]:(s.secret||[]).filter(n=>!names.includes(n));save(s)});drawItems()}
 function showInfo(name){
  const made=[],uses=[];
  for(const s of secs){
@@ -235,8 +269,8 @@ function showInfo(name){
    const card=()=>h('div',{className:'recipe'},h('small',{textContent:s.name}),h('div',{className:'line'},...s.boxes.flatMap(b=>{
     const v=r.v[b.id];let part;
     if(b.grid){part=h('div',{className:'mini'});part.style.gridTemplateColumns='repeat('+b.grid+',44px)';
-     for(let y=0;y<b.grid;y++)for(let x=0;x<b.grid;x++)part.append(h('span',{textContent:v?.['c'+y+'_'+x]||''}))}
-    else part=h('span',{textContent:vals(v).filter(Boolean).join(', ')||'?'});
+     for(let y=0;y<b.grid;y++)for(let x=0;x<b.grid;x++)part.append(h('span',{textContent:shown(v?.['c'+y+'_'+x]||'')}))}
+    else part=h('span',{textContent:vals(v).filter(Boolean).map(shown).join(', ')||'?'});
     return [...(b.sym?[h('b',{textContent:b.sym})]:[]),part]})));
    if(s.boxes.some((b,i)=>has(b,i,true)))made.push(card());
    if(s.boxes.some((b,i)=>has(b,i,false)))uses.push(card());
@@ -270,7 +304,9 @@ setInterval(()=>{
 (async()=>{
  const paint=()=>{document.body.classList.toggle('locked',locked);$('lock').textContent=locked?'🔒 Editing off':'✏️ Editing on';$('lock').ariaPressed=!locked};
  new MutationObserver(()=>document.querySelectorAll('#page .row').forEach(e=>{e.querySelectorAll('input,textarea,select,.stars button').forEach(x=>{if(x.closest('.menu'))return;
-   if(x.matches('select,.stars button,[type=checkbox],[type=color]'))x.disabled=locked;else x.readOnly=locked})})).observe($('page'),{childList:true,subtree:true});
+   if(locked&&x.matches('.combo input')&&isSecret(x.value))x.value='???';
+   if(x.matches('select,.stars button,[type=checkbox],[type=color]'))x.disabled=locked;else x.readOnly=locked});
+  if(locked)e.querySelectorAll('.mc button').forEach(c=>{if(isSecret(c.textContent)){c.textContent=c.title='???';c.ariaLabel='Locked item'}})})).observe($('page'),{childList:true,subtree:true});
  $('lock').onclick=()=>{
   if(locked){const typed=prompt('Password to turn editing on:');if(typed===null)return;if(typed!=='CLAUDEHELPEDME'){alert('Wrong password');return}}
   locked=!locked;try{localStorage.setItem('locked',locked?'1':'0')}catch(e){}paint();if(ready)draw()};paint();
@@ -288,7 +324,9 @@ setInterval(()=>{
   else{try{secs=JSON.parse(localStorage.getItem('book'))||[]}catch(e){}}
   if(!secs.length){secs=starter();fresh=true}
   secs.sort((a,b)=>a.order-b.order);cur=secs[0];ready=true;
-  $('status').textContent=col?'Global book: everyone can see this':'Private book: saved in this browser only';draw();if(moved)secs.forEach(save);
+  $('status').textContent=col?'Global book: everyone can see this':'Private book: saved in this browser only';draw();
+  if(mode==='private'){try{const g=sharedDb();g&&g.collection('book').onSnapshot(n=>{if(!n.metadata.fromCache)incoming=copy(n)},()=>{$('status').textContent='Private book (global recipes can’t be reached right now)'})}
+   catch(e){$('status').textContent='Private book (global recipes can’t be reached right now)'}}if(moved)secs.forEach(save);
  }catch(e){$('status').textContent='Couldn’t open your saved book. Reload to try again. ('+(e?.code||e?.message||'unknown error')+')'}
 })();
 </script></body></html>
