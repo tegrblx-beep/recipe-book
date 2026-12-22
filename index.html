@@ -31,12 +31,39 @@ button{cursor:pointer}:focus-visible{outline:2px solid var(--cover);outline-offs
 .prev{display:flex;flex-wrap:wrap;gap:8px;align-items:center;padding:12px;border:2px dashed var(--line);border-radius:6px}.prev span{background:var(--field);border:1px solid var(--line);border-radius:4px;padding:4px 10px}
 .card{display:grid;grid-template-columns:auto 1fr auto;gap:6px 8px;align-items:center;margin-top:12px;padding:10px;border:1px solid var(--line);border-radius:8px}.card small,.card .picks{grid-column:1/-1}
 .card .own{grid-column:1/-1}
+.gridbox{flex:0 1 auto;max-width:100%}.mc{display:grid;gap:3px;overflow-x:auto;padding:5px;border:2px solid var(--line);width:fit-content;max-width:100%}
+.mc button{width:52px;height:52px;padding:1px;font-size:11px;line-height:1.1;overflow:hidden;overflow-wrap:anywhere;border-radius:2px}.gridbox .menu{min-width:220px;right:auto}
 .picks{display:flex;flex-wrap:wrap;gap:6px}.picks button{min-width:42px}
 @media(min-width:701px){.left>*:last-child{position:sticky;top:16px}}
+textarea{font:inherit;color:inherit;background:var(--field);border:1px solid var(--line);border-radius:4px;width:100%}.f select{width:100%}.f input[type=checkbox]{width:28px;height:28px}.stars{display:flex}.stars button{padding:4px 6px}
+#lock{position:fixed;left:12px;bottom:calc(12px + env(safe-area-inset-bottom,0px));z-index:9;box-shadow:0 4px 12px #0006}.book{margin-bottom:72px}
+.locked .grip,.locked .new,.locked .row>button,.locked .bar button,.locked .chips button,.locked [aria-label="New item"]{display:none}
+#books{display:flex;gap:6px;margin-bottom:14px}#books button{flex:1}
 </style></head><body>
-<main class="book"><div class="pg left"><h1>My Recipe Book</h1><div class="toc" id="toc"></div></div>
+<main class="book"><div class="pg left"><h1>My Recipe Book</h1><div id="books"><button data-mode="private">Private book</button><button data-mode="global">Global book</button></div><div class="toc" id="toc"></div></div>
 <div class="pg right"><div id="status">Opening the book…</div><div id="page"></div></div></main>
+<button id="lock"></button>
+<script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-app-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore-compat.js"></script>
 <script>
+// PASTE YOUR FIREBASE SETTINGS BETWEEN THE BRACES
+const firebaseConfig = {
+  apiKey: "AIzaSyAJnm7RKXWULtcj5ztJSFu-d8tXMvjKU0U",
+  authDomain: "recipe-book-merge.firebaseapp.com",
+  projectId: "recipe-book-merge",
+  storageBucket: "recipe-book-merge.firebasestorage.app",
+  messagingSenderId: "924390363570",
+  appId: "1:924390363570:web:af0c2fb92347eb9a0cd4ab"
+};
+function sharedDb(){
+ if(!firebaseConfig.projectId)return null;
+ firebase.initializeApp(firebaseConfig);
+ const fs=firebase.firestore();
+ return {collection:n=>{const c=fs.collection(n);return {onSnapshot:(f,e)=>c.onSnapshot({includeMetadataChanges:true},f,e),doc:id=>c.doc(id)}}};
+}
+</script>
+<script>
+let locked=true;
 const $=id=>document.getElementById(id), uid=()=>Math.random().toString(36).slice(2,9);
 function h(tag,props,...kids){const e=Object.assign(document.createElement(tag),props);e.append(...kids);return e}
 const box=(name,sym,item=true)=>({id:uid(),name,sym,item});
@@ -47,15 +74,15 @@ function save(s){
  if(!ready)return;
  if(fresh){fresh=false;secs.forEach(save)}
  clearTimeout(timers[s.id]);
- timers[s.id]=setTimeout(()=>{chain=chain.then(async()=>{
+ timers[s.id]=setTimeout(()=>{delete timers[s.id];writing++;chain=chain.then(async()=>{
   try{
    if(col){const d=col.doc(s.id);secs.includes(s)?await d.set(JSON.parse(JSON.stringify(s))):await d.delete()}
    else localStorage.setItem('book',JSON.stringify(secs));
-   $('status').textContent=col?'Saved':'Saved in this browser only';
+   $('status').textContent=col?'Saved to the global book':'Saved to your private book';writing--;
   }catch(e){$('status').textContent='Couldn’t save your last change. Edit it again to retry.'}
  })},600);
 }
-const allItems=()=>[...new Set(secs.flatMap(s=>(s.extra||[]).concat(s.rows.flatMap(r=>s.boxes.filter(b=>b.item).map(b=>(r.v[b.id]||'').trim())))).filter(t=>t&&!secs.some(s=>s.hidden?.includes(t))))].sort((a,b)=>a.localeCompare(b));
+const allItems=()=>[...new Set(secs.flatMap(s=>(s.extra||[]).concat(s.rows.flatMap(r=>s.boxes.filter(b=>b.item).flatMap(b=>vals(r.v[b.id]).map(x=>(x||'').trim()))))).filter(t=>t&&!secs.some(s=>s.hidden?.includes(t))))].sort((a,b)=>a.localeCompare(b));
 function itemsPage(){
  const add=h('input',{placeholder:'Type a new item',ariaLabel:'New item'}),find=h('input',{id:'find',placeholder:'Search items',ariaLabel:'Search items',oninput:drawItems});
  const go=()=>{const t=add.value.trim();if(!t||!ready)return;
@@ -68,8 +95,44 @@ function drawItems(){if(!$('items'))return;const q=$('find').value.toLowerCase()
 function closeMenus(){document.querySelectorAll('.menu').forEach(m=>m.remove())}
 document.addEventListener('click',e=>{if(!e.target.closest('.f'))closeMenus()});
 
+const vals=v=>v&&typeof v==='object'?Object.values(v):[v||''];
+function gridField(s,r,b){
+ const old=r.v[b.id],cells=typeof old==='string'?(old?{c0_0:old}:{}):{...old};
+ const grid=h('div',{className:'mc'}),wrap=h('div',{className:'f gridbox'},h('small',{textContent:b.name}),grid);
+ grid.style.gridTemplateColumns='repeat('+b.grid+',52px)';
+ for(let y=0;y<b.grid;y++)for(let x=0;x<b.grid;x++){
+  const k='c'+y+'_'+x,label=b.name+', row '+(y+1)+', column '+(x+1);
+  const cell=h('button',{textContent:cells[k]||'',title:cells[k]||label,ariaLabel:label+' '+(cells[k]||'empty')});
+  const put=v=>{v=v.trim();cells[k]=v;r.v[b.id]=cells;cell.textContent=cell.title=v;cell.ariaLabel=label+' '+(v||'empty');
+   if(secs.some(z=>z.hidden?.includes(v)))secs.forEach(z=>{z.hidden=(z.hidden||[]).filter(n=>n!==v);save(z)});
+   closeMenus();drawItems();save(s);cell.focus({preventScroll:true})};
+  cell.onclick=()=>{closeMenus();
+   const q=h('input',{placeholder:'Search or type an item',ariaLabel:'Search or type an item',onkeydown:e=>{if(e.key==='Enter'&&q.value.trim())put(q.value)}}),list=h('div',{});
+   const fill=()=>{const t=q.value.trim(),all=allItems();list.replaceChildren(
+    ...(t&&!all.includes(t)?[h('button',{textContent:'Use “'+t+'”',onclick:()=>put(t)})]:[]),
+    ...all.filter(n=>n.toLowerCase().includes(t.toLowerCase())).map(n=>h('button',{textContent:n,onclick:()=>put(n)})),
+    h('button',{textContent:'Empty this square',onclick:()=>put('')}))};
+   q.oninput=fill;fill();wrap.append(h('div',{className:'menu'},q,list));q.focus({preventScroll:true})};
+  grid.append(cell);
+ }
+ return wrap;
+}
+function typed(s,r,b){
+ const v=r.v[b.id]||'',wrap=h('div',{className:'f'},h('small',{textContent:b.name}));
+ const set=x=>{r.v[b.id]=x;save(s)};
+ let el;
+ if(b.type==='notes'){el=h('textarea',{value:v,rows:3,oninput:()=>set(el.value)});wrap.style.flexBasis='100%'}
+ else if(b.type==='choice'){const o=(b.options||'').split(',').map(x=>x.trim()).filter(Boolean);if(v&&!o.includes(v))o.push(v);
+  el=h('select',{onchange:()=>set(el.value)},...['',...o].map(x=>h('option',{value:x,textContent:x||'Choose'})));el.value=v}
+ else if(b.type==='rating'){const n=+v||0;el=h('div',{className:'stars'},...[1,2,3,4,5].map(i=>h('button',{textContent:i<=n?'★':'☆',ariaLabel:i+' stars',onclick:()=>{set(i===n?'':String(i));wrap.replaceWith(typed(s,r,b))}})))}
+ else if(b.type==='check'){el=h('input',{type:'checkbox',checked:v==='Yes',onchange:()=>set(el.checked?'Yes':'')})}
+ else{el=h('input',{type:b.type,value:b.type==='color'?v||'#888888':v,oninput:()=>set(el.value)})}
+ el.ariaLabel=b.name;wrap.append(el);return wrap;
+}
 function field(s,r,b){
- const input=h('input',{value:r.v[b.id]||'',ariaLabel:b.name});
+ if(b.type)return typed(s,r,b);
+ if(b.grid)return gridField(s,r,b);
+ const input=h('input',{value:vals(r.v[b.id]).filter(Boolean).join(', '),ariaLabel:b.name});
  const wrap=h('div',{className:'f'},h('small',{textContent:b.name}));
  const set=v=>{r.v[b.id]=v;drawItems();save(s)};
  input.oninput=()=>{closeMenus();set(input.value)};
@@ -106,7 +169,7 @@ function drawTabs(){
   const pos={};list.forEach((x,i)=>{if(x.k)pos[x.k]=i});secs=list.filter(x=>!x.k);secs.forEach((x,i)=>{x.order=i;x.pos=pos;save(x)});drawTabs()});
  const tabs=secs.map(s=>tab(s,s.name,s===cur,()=>{cur=s;draw();show()}));
  const pos=secs.find(s=>s.pos)?.pos||{add:secs.length,items:secs.length+1};
- const extra={add:()=>tab({k:'add'},'+ New section',false,()=>editor()),items:()=>tab({k:'items'},'Items',cur==='items',()=>{cur='items';draw();show()})};
+ const extra={add:()=>{const t=tab({k:'add'},'+ New section',false,()=>editor());t.classList.add('new');return t},items:()=>tab({k:'items'},'Items',cur==='items',()=>{cur='items';draw();show()})};
  Object.keys(extra).sort((a,b)=>pos[a]-pos[b]).forEach(k=>tabs.splice(pos[k],0,extra[k]()));
  $('toc').replaceChildren(...tabs);
 }
@@ -116,7 +179,7 @@ function draw(){
  if(cur==='items'){itemsPage();return}
  const p=$('page');if(!cur){p.replaceChildren('Make a section to start writing.');return}
  const s=cur;
- const find=h('input',{placeholder:'Search recipes in '+s.name,ariaLabel:'Search recipes',className:'wide',oninput:()=>p.querySelectorAll('.row').forEach(e=>{e.hidden=!Object.values(e._d.v).join(' ').toLowerCase().includes(find.value.toLowerCase())})});
+ const find=h('input',{placeholder:'Search recipes in '+s.name,ariaLabel:'Search recipes',className:'wide',oninput:()=>p.querySelectorAll('.row').forEach(e=>{e.hidden=!Object.values(e._d.v).flatMap(vals).join(' ').toLowerCase().includes(find.value.toLowerCase())})});
  const addRow=()=>{s.rows.push({v:{}});save(s);draw();[...p.querySelectorAll('.row')].pop().querySelector('input').focus()};
  p.replaceChildren(h('h2',{textContent:s.name+' ('+s.rows.length+')'}),h('div',{className:'bar top'},h('button',{textContent:'+ Add recipe',className:'on',onclick:addRow}),h('button',{textContent:'Edit section',onclick:()=>editor(s)})),find,...(s.rows.length?[]:[h('p',{textContent:'No recipes yet. Add your first one.'})]),...s.rows.map(r=>sortable(h('div',{className:'row'},
   ...s.boxes.flatMap(b=>[...(b.sym?[h('span',{className:'sym',textContent:b.sym})]:[]),field(s,r,b)]),
@@ -130,7 +193,7 @@ function editor(s){
  const boxes=s?s.boxes.map(b=>({...b})):std();
  const name=h('input',{value:s?s.name:'',placeholder:'For example: Cooked',ariaLabel:'Section name',className:'wide'});
  const list=h('div',{}),prev=h('div',{className:'prev'});
- const preview=()=>prev.replaceChildren(...boxes.flatMap(b=>[...(b.sym?[h('b',{textContent:b.sym})]:[]),h('span',{textContent:(b.name||'unnamed')+(b.item?' ▾':'')})]));
+ const preview=()=>prev.replaceChildren(...boxes.flatMap(b=>[...(b.sym?[h('b',{textContent:b.sym})]:[]),h('span',{textContent:(b.name||'unnamed')+(b.grid?' ('+b.grid+'×'+b.grid+' grid)':b.item?' ▾':'')})]));
  const picks=(opts,val,set)=>h('div',{className:'picks'},...opts.map(([v,l])=>h('button',{textContent:l,className:v===val?'on':'',ariaPressed:v===val,onclick:()=>{set(v);render()}})));
  const render=()=>{preview();list.replaceChildren(...boxes.map((b,i)=>sortable(h('div',{className:'card'},
   h('input',{value:b.name,ariaLabel:'Box name',placeholder:'Box name',className:'wide',oninput:e=>{b.name=e.target.value;preview()}}),
@@ -139,14 +202,16 @@ function editor(s){
   picks([['','None'],['+','+'],['=','='],['→','→'],['-','-'],['×','×']],b.sym,v=>b.sym=v),
   h('input',{value:['','+','=','→','-','×'].includes(b.sym)?'':b.sym,maxLength:20,placeholder:'Or type your own symbol or word',ariaLabel:'Your own symbol',className:'wide own',oninput:e=>{b.sym=e.target.value.trim();e.target.previousSibling.querySelectorAll('button').forEach(x=>x.classList.toggle('on',!b.sym&&x.textContent==='None'));preview()}}),
   h('small',{textContent:'What goes in it'}),
-  picks([[true,'Item (dropdown)'],[false,'Plain text']],!!b.item,v=>b.item=v)
+  picks([['item','Item (dropdown)'],['text','Short text'],['grid','Crafting grid'],['notes','Long notes'],['number','Number'],['choice','My own choices'],['check','Yes / no'],['rating','Star rating'],['color','Color'],['date','Date']],b.grid?'grid':b.item?'item':b.type||'text',v=>{b.item=v==='item'||v==='grid';b.grid=v==='grid'?b.grid||3:0;b.type=['item','text','grid'].includes(v)?'':v}),
+  ...(b.type==='choice'?[h('input',{value:b.options||'',placeholder:'Choices, separated by commas',ariaLabel:'Choices',className:'wide own',oninput:e=>{b.options=e.target.value}})]:[]),
+  ...(b.grid?[h('small',{textContent:'Grid size'}),picks([2,3,4,5,6,7,8,9].map(n=>[n,n+'×'+n]),b.grid,v=>b.grid=v)]:[])
  ),'box',b,order=>{boxes.splice(0,boxes.length,...order);render()})))};
  const add=(label,item)=>h('button',{textContent:label,onclick:()=>{boxes.push(box(item?'Item '+(boxes.filter(b=>b.item).length+1):'Notes',item&&boxes.length?'+':'',item));render()}});
  const shape=(label,make)=>h('button',{textContent:label,onclick:()=>{boxes.splice(0,boxes.length,...make());render()}});
  render();
  $('page').replaceChildren(h('h2',{textContent:s?'Edit section':'New section'}),h('small',{textContent:'Section name'}),name,
-  ...(s?[]:[h('h3',{textContent:'Start from a shape'}),h('div',{className:'bar'},shape('A + B = C',std),shape('A + B + C = D',()=>[box('Item 1',''),box('Item 2','+'),box('Item 3','+'),box('Result','=')]),shape('A → B',()=>[box('Item',''),box('Result','→')]))]),
-  h('h3',{textContent:'Your recipe line'}),prev,list,h('div',{className:'bar'},add('+ Item box',true),add('+ Text box',false)),h('div',{className:'bar end'},
+  ...(s?[]:[h('h3',{textContent:'Start from a shape'}),h('div',{className:'bar'},shape('Crafting table',()=>[{...box('Crafting',''),grid:3},box('Result','=')]),shape('A + B = C',std),shape('A + B + C = D',()=>[box('Item 1',''),box('Item 2','+'),box('Item 3','+'),box('Result','=')]),shape('A → B',()=>[box('Item',''),box('Result','→')]))]),
+  h('h3',{textContent:'Your recipe line'}),prev,list,h('div',{className:'bar'},add('+ Item box',true),add('+ Text box',false),h('button',{textContent:'+ Crafting grid',onclick:()=>{boxes.push({...box('Crafting',boxes.length?'+':''),grid:3});render()}})),h('div',{className:'bar end'},
   h('button',{textContent:'Save section',className:'on',onclick:()=>{
    if(!ready)return;
    if(!name.value.trim()||!boxes.length){$('status').textContent='Give the section a name and at least one box.';name.focus();return}
@@ -156,17 +221,37 @@ function editor(s){
  show();
 }
 function show(){if(innerWidth<=700)$('page').scrollIntoView()}
+let writing=0,latest=null;
+const copy=q=>q.docs.map(d=>JSON.parse(JSON.stringify(d.data())));
+function read(c,live){return new Promise((res,rej)=>{let last,done;const finish=n=>{done=true;clearTimeout(t);res(n)};
+ const t=setTimeout(()=>{if(last?.docs.length)finish(last);else $('status').textContent='Still reaching the saved book…'},10000);
+ c.onSnapshot(n=>{last=n;if(n.metadata?.fromCache)return;if(!done)finish(n);else if(live&&!n.metadata?.hasPendingWrites)latest=n},e=>{clearTimeout(t);rej(e)})})}
+setInterval(()=>{
+ if(!latest||writing||Object.keys(timers).length||document.querySelector('.menu,.prev,input:focus,textarea:focus,select:focus'))return;
+ const next=copy(latest).sort((a,b)=>a.order-b.order);latest=null;if(!next.length)return;
+ fresh=false;secs=next;if(cur!=='items')cur=secs.find(s=>s.id===cur?.id)||secs[0];draw();
+},1000);
 (async()=>{
+ const paint=()=>{document.body.classList.toggle('locked',locked);$('lock').textContent=locked?'🔒 Editing off':'✏️ Editing on';$('lock').ariaPressed=!locked};
+ new MutationObserver(()=>document.querySelectorAll('#page .row').forEach(e=>{e.inert=locked})).observe($('page'),{childList:true,subtree:true});
+ $('lock').onclick=()=>{
+  if(locked){const typed=prompt('Password to turn editing on:');if(typed===null)return;if(typed!=='CLAUDEHELPEDME'){alert('Wrong password');return}}
+  locked=!locked;try{localStorage.setItem('locked',locked?'1':'0')}catch(e){}paint();if(ready)draw()};paint();
  try{
-  const [db,user]=window.claude?await Promise.all([claude.use('db'),claude.use('user')]):[];
+  let mode='private';try{mode=localStorage.getItem('mode')||'private'}catch(e){}
+  document.querySelectorAll('#books button').forEach(x=>{const m=x.dataset.mode;x.className=m===mode?'on':'';x.ariaPressed=m===mode;
+   x.onclick=function go(){if(m===mode)return;if(writing||Object.keys(timers).length){setTimeout(go,300);return}
+    try{localStorage.setItem('mode',m);location.reload()}catch(e){$('status').textContent='This browser is blocking storage, so books can’t be switched.'}}});
+  const db=mode==='global'?sharedDb():null,user=null;
   const id=user&&await user.id();
-  if(db&&id){col=db.collection('data/users/'+id);const q=await new Promise((res,rej)=>{let last,off;const t=setTimeout(()=>{if(last?.docs.length){off?.();res(last)}else $('status').textContent='Still reaching your saved book…'},10000);
-    off=col.onSnapshot(n=>{last=n;if(!n.metadata?.fromCache){clearTimeout(t);off?.();res(n)}},e=>{clearTimeout(t);rej(e)})});
-   secs=q.docs.map(d=>JSON.parse(JSON.stringify(d.data())));}
+  let moved=false;
+  if(db){col=db.collection('book');
+   secs=copy(await read(col,true));
+   if(!secs.length&&id&&await user.isOwner()){secs=copy(await read(db.collection('data/users/'+id)));moved=secs.length>0}}
   else{try{secs=JSON.parse(localStorage.getItem('book'))||[]}catch(e){}}
   if(!secs.length){secs=starter();fresh=true}
   secs.sort((a,b)=>a.order-b.order);cur=secs[0];ready=true;
-  $('status').textContent=col?'':'Saved in this browser only';draw();
+  $('status').textContent=col?'Global book: everyone can see this':'Private book: saved in this browser only';draw();if(moved)secs.forEach(save);
  }catch(e){$('status').textContent='Couldn’t open your saved book. Reload to try again. ('+(e?.code||e?.message||'unknown error')+')'}
 })();
 </script></body></html>
