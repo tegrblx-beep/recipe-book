@@ -56,7 +56,7 @@ dialog{background:var(--page);color:var(--ink);border:8px solid var(--cover);bor
 <main class="book"><div class="pg left"><h1>My Recipe Book</h1><div id="books"><button data-mode="private">Private book</button><button data-mode="global">Global book</button></div><div class="toc" id="toc"></div></div>
 <div class="pg right"><div id="status">Opening the book…</div><div id="page"></div></div></main>
 <button id="lock"></button><button id="sitelock">🌐 Lock site</button>
-<div id="cover" hidden><h2>This book is locked</h2><input id="pass" type="password" placeholder="Password" aria-label="Password"><button id="enter">Open</button><p id="wrong" role="alert"></p></div>
+<div id="cover" hidden><h2>This book is locked</h2><input id="pass" type="text" autocomplete="off" placeholder="Password" aria-label="Password"><button id="enter">Open</button><p id="wrong" role="alert"></p></div>
 <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-app-compat.js"></script>
 <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore-compat.js"></script>
 <script>
@@ -79,7 +79,9 @@ function sharedDb(){
 <script>
 let locked=true;
 const $=id=>document.getElementById(id), uid=()=>Math.random().toString(36).slice(2,9);
-function h(tag,props,...kids){const e=Object.assign(document.createElement(tag),props);e.append(...kids);return e}
+function h(tag,props,...kids){const e=Object.assign(document.createElement(tag),props);e.append(...kids);
+ if(tag==='input'){e.autocomplete='off';e.setAttribute('data-lpignore','true');e.setAttribute('data-1p-ignore','');if(/^Search/.test(e.placeholder)){e.type='search';e.name='search-'+Math.random().toString(36).slice(2)}}
+ return e}
 const box=(name,sym,item=true)=>({id:uid(),name,sym,item});
 const starter=()=>['Merged','Fused','Reacted'].map((n,i)=>({id:n.toLowerCase(),name:n,order:i,boxes:[box('Item 1',''),box('Item 2','+'),box('Item 3','=')],rows:[]}));
 let secs=[],cur,col=null,timers={},chain=Promise.resolve(),ready=false,fresh=false;
@@ -189,7 +191,8 @@ function drawTabs(){
 }
 
 function draw(){
- if(itemName){document.body.classList.add('itemview');document.title=shown(itemName);showInfo(itemName);return}
+ const item=itemName();document.body.classList.toggle('itemview',!!item);document.title=item?shown(item):'My Recipe Book';
+ if(item){showInfo(item);$('page').prepend(h('button',{textContent:'← Back',onclick:goBack}));return}
  drawTabs();
  if(cur==='items'){itemsPage();return}
  const p=$('page');if(!cur){p.replaceChildren('Make a section to start writing.');return}
@@ -287,8 +290,13 @@ function showInfo(name){
  }
  $('page').replaceChildren(...(isSecret(name)?[h('h2',{textContent:'???'}),h('p',{textContent:'This item is locked.'})]:[h('h2',{textContent:name}),h('h3',{textContent:'How to make it'}),...(made.length?made:[h('p',{textContent:'No recipe makes this yet.'})]),h('h3',{textContent:'What it makes'}),...(uses.length?uses:[h('p',{textContent:'It isn’t used in any recipe yet.'})])]));
 }
-const itemName=new URLSearchParams(location.hash.slice(1)).get('item');
-function openItem(name){window.open(location.href.split('#')[0]+'#'+new URLSearchParams({item:name}),'_blank')}
+const itemName=()=>new URLSearchParams(location.hash.slice(1)).get('item');
+function openItem(name){
+ history.replaceState({...history.state,y:scrollY},'');
+ history.pushState({n:(history.state?.n||0)+1},'','#'+new URLSearchParams({item:name}));
+ draw();scrollTo(0,0)}
+function goBack(){if(history.state?.n)history.back();else{history.replaceState(null,'',location.href.split('#')[0]);draw()}}
+addEventListener('popstate',()=>{if(ready){draw();scrollTo(0,history.state?.y||0)}});
 document.addEventListener('click',e=>{
  if(!locked)return;
  const t=e.target;let name;
@@ -303,7 +311,7 @@ function gate(){
  const btn=$('sitelock'),main=document.querySelector('main');let shut=false,ok=false,flag=null;
  try{shut=localStorage.getItem('siteShut')==='1';ok=sessionStorage.getItem('siteOk')==='1'}catch(e){}
  const keep=()=>{try{localStorage.setItem('siteShut',shut?'1':'0');sessionStorage.setItem('siteOk',ok?'1':'0')}catch(e){}};
- const paint=()=>{const hide=shut&&!ok;$('cover').hidden=!hide;main.inert=hide;$('lock').hidden=btn.hidden=hide;btn.textContent=shut?'🌐 Unlock site':'🌐 Lock site'};
+ const paint=()=>{const hide=shut&&!ok;$('cover').hidden=!hide;$('pass').type=hide?'password':'text';$('pass').autocomplete=hide?'new-password':'off';main.inert=hide;$('lock').hidden=btn.hidden=hide;btn.textContent=shut?'🌐 Unlock site':'🌐 Lock site'};
  const enter=()=>{if($('pass').value!=='CLAUDEHELPEDME'){$('wrong').textContent='Wrong password';return}ok=true;$('pass').value=$('wrong').textContent='';keep();paint()};
  $('enter').onclick=enter;$('pass').onkeydown=e=>{if(e.key==='Enter')enter()};
  btn.onclick=async()=>{
