@@ -52,6 +52,10 @@ dialog{background:var(--page);color:var(--ink);border:8px solid var(--cover);bor
 .itemview .left,.itemview #lock{display:none}.itemview .book{grid-template-columns:1fr;max-width:640px}.itemview .right{border-radius:6px}.recipe span{cursor:pointer}
 #sitelock{position:fixed;left:170px;bottom:calc(12px + env(safe-area-inset-bottom,0px));z-index:9}.itemview #sitelock{display:none}
 #cover{position:fixed;inset:0;z-index:20;background:var(--cover);color:#f6ecd6;display:flex;flex-direction:column;gap:10px;align-items:center;justify-content:center;padding:20px}#cover input,#cover button{color:var(--ink)}
+.combo textarea{flex:1;min-width:0;resize:none;overflow:hidden;line-height:1.35;border-radius:4px 0 0 4px;overflow-wrap:break-word}.f{flex-basis:160px}
+.mc button{width:auto;min-width:0;height:auto;min-height:64px;overflow:visible;font-size:12px;line-height:1.2}
+.mini span{width:auto;height:auto;min-height:56px;overflow:visible;font-size:12px;padding:2px}
+.chips span{flex-wrap:wrap;overflow-wrap:break-word;min-width:0}.menu{min-width:200px}
 </style></head><body>
 <main class="book"><div class="pg left"><h1>My Recipe Book</h1><div id="books"><button data-mode="private">Private book</button><button data-mode="global">Global book</button></div><div class="toc" id="toc"></div></div>
 <div class="pg right"><div id="status">Opening the book…</div><div id="page"></div></div></main>
@@ -115,7 +119,7 @@ const vals=v=>v&&typeof v==='object'?Object.values(v):[v||''];
 function gridField(s,r,b){
  const old=r.v[b.id],cells=typeof old==='string'?(old?{c0_0:old}:{}):{...old};
  const grid=h('div',{className:'mc'}),wrap=h('div',{className:'f gridbox'},h('small',{textContent:b.name}),grid);
- grid.style.gridTemplateColumns='repeat('+b.grid+',52px)';
+ grid.style.gridTemplateColumns='repeat('+b.grid+',minmax(64px,92px))';
  for(let y=0;y<b.grid;y++)for(let x=0;x<b.grid;x++){
   const k='c'+y+'_'+x,label=b.name+', row '+(y+1)+', column '+(x+1);
   const cell=h('button',{textContent:cells[k]||'',title:cells[k]||label,ariaLabel:label+' '+(cells[k]||'empty')});
@@ -145,13 +149,17 @@ function typed(s,r,b){
  else{el=h('input',{type:b.type,value:b.type==='color'?v||'#888888':v,oninput:()=>set(el.value)})}
  el.ariaLabel=b.name;wrap.append(el);return wrap;
 }
+function fit(x){x.style.height='auto';if(x.scrollHeight)x.style.height=x.scrollHeight+2+'px'}
+const fitAll=()=>requestAnimationFrame(()=>document.querySelectorAll('.combo textarea').forEach(fit));
+addEventListener('resize',fitAll);document.fonts?.ready.then(fitAll);
 function field(s,r,b){
  if(b.type)return typed(s,r,b);
  if(b.grid)return gridField(s,r,b);
- const input=h('input',{value:vals(r.v[b.id]).filter(Boolean).join(', '),ariaLabel:b.name});
+ const input=h(b.item?'textarea':'input',{value:vals(r.v[b.id]).filter(Boolean).join(', '),ariaLabel:b.name});
+ if(b.item){input.rows=1;input.onkeydown=e=>{if(e.key==='Enter')e.preventDefault()}}
  const wrap=h('div',{className:'f'},h('small',{textContent:b.name}));
  const set=v=>{r.v[b.id]=v;drawItems();save(s)};
- input.oninput=()=>{closeMenus();set(input.value)};
+ input.oninput=()=>{closeMenus();set(input.value);fit(input)};
  input.onchange=()=>{const t=input.value.trim();if(!secs.some(x=>x.hidden?.includes(t)))return;secs.forEach(x=>{x.hidden=(x.hidden||[]).filter(y=>y!==t);save(x)});drawItems()};
  if(!b.item){wrap.append(input);return wrap}
  const arrow=h('button',{textContent:'▾',ariaLabel:'Choose an item for '+b.name});
@@ -159,7 +167,7 @@ function field(s,r,b){
   const open=wrap.querySelector('.menu');closeMenus();if(open)return;
   const l=allItems().filter(n=>!locked||!isSecret(n)),list=h('div',{});
   const q=h('input',{placeholder:'Search items',ariaLabel:'Search items'});
-  const fill=()=>{const m=l.filter(t=>t.toLowerCase().includes(q.value.toLowerCase()));list.replaceChildren(...(m.length?m.map(t=>h('button',{textContent:t,onclick:()=>{input.value=t;set(t);closeMenus()}})):[h('button',{textContent:l.length?'No matching items':'No items yet, type one',onclick:closeMenus})]))};
+  const fill=()=>{const m=l.filter(t=>t.toLowerCase().includes(q.value.toLowerCase()));list.replaceChildren(...(m.length?m.map(t=>h('button',{textContent:t,onclick:()=>{input.value=t;set(t);fit(input);closeMenus()}})):[h('button',{textContent:l.length?'No matching items':'No items yet, type one',onclick:closeMenus})]))};
   q.oninput=fill;fill();
   wrap.append(h('div',{className:'menu'},q,list));q.focus({preventScroll:true});
  };
@@ -198,7 +206,7 @@ function draw(){
  const p=$('page');if(!cur){p.replaceChildren('Make a section to start writing.');return}
  const s=cur;
  const find=h('input',{placeholder:'Search recipes in '+s.name,ariaLabel:'Search recipes',className:'wide',oninput:()=>p.querySelectorAll('.row').forEach(e=>{e.hidden=!Object.values(e._d.v).flatMap(vals).map(shown).join(' ').toLowerCase().includes(find.value.toLowerCase())})});
- const addRow=()=>{s.rows.push({id:uid(),v:{}});save(s);draw();[...p.querySelectorAll('.row')].pop().querySelector('input').focus()};
+ const addRow=()=>{s.rows.push({id:uid(),v:{}});save(s);draw();[...p.querySelectorAll('.row')].pop().querySelector('input,textarea')?.focus()};
  p.replaceChildren(h('h2',{textContent:s.name+' ('+s.rows.length+')'}),h('div',{className:'bar top'},h('button',{textContent:'+ Add recipe',className:'on',onclick:addRow}),h('button',{textContent:'Edit section',onclick:()=>editor(s)})),find,...(s.rows.length?[]:[h('p',{textContent:'No recipes yet. Add your first one.'})]),...s.rows.map(r=>sortable(h('div',{className:'row'},
   ...s.boxes.flatMap(b=>[...(b.sym?[h('span',{className:'sym',textContent:b.sym})]:[]),field(s,r,b)]),
   ...(col?[h('label',{className:'share'},h('input',{type:'checkbox',checked:r.private!==false,onchange:e=>{r.private=e.target.checked;save(s)}}),' Happen in private?')]:[]),
@@ -280,7 +288,7 @@ function showInfo(name){
    const has=(b,i,out)=>b.item&&(i>=k)===out&&vals(r.v[b.id]).some(v=>v.trim()===name);
    const card=()=>h('div',{className:'recipe'},h('small',{textContent:s.name}),h('div',{className:'line'},...s.boxes.flatMap(b=>{
     const v=r.v[b.id];let part;
-    if(b.grid){part=h('div',{className:'mini'});part.style.gridTemplateColumns='repeat('+b.grid+',44px)';
+    if(b.grid){part=h('div',{className:'mini'});part.style.gridTemplateColumns='repeat('+b.grid+',minmax(56px,84px))';
      for(let y=0;y<b.grid;y++)for(let x=0;x<b.grid;x++)part.append(h('span',{textContent:shown(v?.['c'+y+'_'+x]||'')}))}
     else part=h('span',{textContent:vals(v).filter(Boolean).map(shown).join(', ')||'?'});
     return [...(b.sym?[h('b',{textContent:b.sym})]:[]),part]})));
@@ -301,7 +309,7 @@ document.addEventListener('click',e=>{
  if(!locked)return;
  const t=e.target;let name;
  if(t.matches('.chips span'))name=t.firstChild.textContent;
- else if(t.matches('.row .combo input'))name=t.value;
+ else if(t.matches('.row .combo textarea'))name=t.value;
  else if(t.matches('.row .mc button, .row .menu button, .recipe span'))name=t.textContent;
  else return;
  e.stopPropagation();closeMenus();
@@ -337,8 +345,8 @@ setInterval(()=>{
 },1000);
 (async()=>{
  const paint=()=>{document.body.classList.toggle('locked',locked);$('lock').textContent=locked?'🔒 Editing off':'✏️ Editing on';$('lock').ariaPressed=!locked};
- new MutationObserver(()=>document.querySelectorAll('#page .row').forEach(e=>{e.querySelectorAll('input,textarea,select,.stars button').forEach(x=>{if(x.closest('.menu'))return;
-   if(locked&&x.matches('.combo input')&&isSecret(x.value))x.value='???';
+ new MutationObserver(()=>document.querySelectorAll('#page .row').forEach(e=>{fitAll();e.querySelectorAll('input,textarea,select,.stars button').forEach(x=>{if(x.closest('.menu'))return;
+   if(locked&&x.matches('.combo textarea')&&isSecret(x.value))x.value='???';
    if(x.matches('select,.stars button,[type=checkbox],[type=color]'))x.disabled=locked;else x.readOnly=locked});
   if(locked)e.querySelectorAll('.mc button').forEach(c=>{if(isSecret(c.textContent)){c.textContent=c.title='???';c.ariaLabel='Locked item'}})})).observe($('page'),{childList:true,subtree:true});
  $('lock').onclick=()=>{
