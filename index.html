@@ -49,11 +49,14 @@ dialog{background:var(--page);color:var(--ink);border:8px solid var(--cover);bor
 .chips button{flex:none;min-width:36px;height:36px;border-radius:18px;background:transparent;font-size:14px;padding:0 10px}
 .chips .lk{margin-left:auto}.chips .lk.shut{background:var(--cover);border-color:var(--cover);color:#f6ecd6}
 .chips button:last-child:hover{background:#a8323e;border-color:#a8323e;color:#fff}
+.itemview .left,.itemview #lock{display:none}.itemview .book{grid-template-columns:1fr;max-width:640px}.itemview .right{border-radius:6px}.recipe span{cursor:pointer}
+#sitelock{position:fixed;left:170px;bottom:calc(12px + env(safe-area-inset-bottom,0px));z-index:9}.itemview #sitelock{display:none}
+#cover{position:fixed;inset:0;z-index:20;background:var(--cover);color:#f6ecd6;display:flex;flex-direction:column;gap:10px;align-items:center;justify-content:center;padding:20px}#cover input,#cover button{color:var(--ink)}
 </style></head><body>
 <main class="book"><div class="pg left"><h1>My Recipe Book</h1><div id="books"><button data-mode="private">Private book</button><button data-mode="global">Global book</button></div><div class="toc" id="toc"></div></div>
 <div class="pg right"><div id="status">Opening the book…</div><div id="page"></div></div></main>
-<button id="lock"></button>
-<dialog id="info"></dialog>
+<button id="lock"></button><button id="sitelock">🌐 Lock site</button>
+<div id="cover" hidden><h2>This book is locked</h2><input id="pass" type="password" placeholder="Password" aria-label="Password"><button id="enter">Open</button><p id="wrong" role="alert"></p></div>
 <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-app-compat.js"></script>
 <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore-compat.js"></script>
 <script>
@@ -68,7 +71,7 @@ const firebaseConfig = {
 };
 function sharedDb(){
  if(!firebaseConfig.projectId)return null;
- firebase.initializeApp(firebaseConfig);
+ if(!firebase.apps?.length)firebase.initializeApp(firebaseConfig);
  const fs=firebase.firestore();
  return {collection:n=>{const c=fs.collection(n);return {onSnapshot:(f,e)=>c.onSnapshot({includeMetadataChanges:true},f,e),doc:id=>c.doc(id)}}};
 }
@@ -186,6 +189,7 @@ function drawTabs(){
 }
 
 function draw(){
+ if(itemName){document.body.classList.add('itemview');document.title=shown(itemName);showInfo(itemName);return}
  drawTabs();
  if(cur==='items'){itemsPage();return}
  const p=$('page');if(!cur){p.replaceChildren('Make a section to start writing.');return}
@@ -281,23 +285,40 @@ function showInfo(name){
    if(s.boxes.some((b,i)=>has(b,i,false)))uses.push(card());
   }
  }
- const d=$('info');
- d.replaceChildren(h('h2',{textContent:name}),h('h3',{textContent:'How to make it'}),...(made.length?made:[h('p',{textContent:'No recipe makes this yet.'})]),h('h3',{textContent:'What it makes'}),...(uses.length?uses:[h('p',{textContent:'It isn’t used in any recipe yet.'})]),h('button',{textContent:'Close',onclick:()=>d.close()}));
- if(!d.open)d.showModal();
+ $('page').replaceChildren(...(isSecret(name)?[h('h2',{textContent:'???'}),h('p',{textContent:'This item is locked.'})]:[h('h2',{textContent:name}),h('h3',{textContent:'How to make it'}),...(made.length?made:[h('p',{textContent:'No recipe makes this yet.'})]),h('h3',{textContent:'What it makes'}),...(uses.length?uses:[h('p',{textContent:'It isn’t used in any recipe yet.'})])]));
 }
+const itemName=new URLSearchParams(location.hash.slice(1)).get('item');
+function openItem(name){window.open(location.href.split('#')[0]+'#'+new URLSearchParams({item:name}),'_blank')}
 document.addEventListener('click',e=>{
  if(!locked)return;
  const t=e.target;let name;
  if(t.matches('.chips span'))name=t.firstChild.textContent;
  else if(t.matches('.row .combo input'))name=t.value;
- else if(t.matches('.row .mc button, .row .menu button'))name=t.textContent;
+ else if(t.matches('.row .mc button, .row .menu button, .recipe span'))name=t.textContent;
  else return;
  e.stopPropagation();closeMenus();
- if(allItems().includes(name.trim()))showInfo(name.trim());
+ if(allItems().includes(name.trim()))openItem(name.trim());
 },true);
+function gate(){
+ const btn=$('sitelock'),main=document.querySelector('main');let shut=false,ok=false,flag=null;
+ try{shut=localStorage.getItem('siteShut')==='1';ok=sessionStorage.getItem('siteOk')==='1'}catch(e){}
+ const keep=()=>{try{localStorage.setItem('siteShut',shut?'1':'0');sessionStorage.setItem('siteOk',ok?'1':'0')}catch(e){}};
+ const paint=()=>{const hide=shut&&!ok;$('cover').hidden=!hide;main.inert=hide;$('lock').hidden=btn.hidden=hide;btn.textContent=shut?'🌐 Unlock site':'🌐 Lock site'};
+ const enter=()=>{if($('pass').value!=='CLAUDEHELPEDME'){$('wrong').textContent='Wrong password';return}ok=true;$('pass').value=$('wrong').textContent='';keep();paint()};
+ $('enter').onclick=enter;$('pass').onkeydown=e=>{if(e.key==='Enter')enter()};
+ btn.onclick=async()=>{
+  const typed=prompt(shut?'Password to unlock the site for everyone:':'Password to lock the site for everyone:');if(typed===null)return;
+  if(typed!=='CLAUDEHELPEDME'){alert('Wrong password');return}
+  if(!flag){alert('Firebase can’t be reached, so the site can’t be locked.');return}
+  try{const next=!shut;await flag.set({locked:next});shut=next;ok=false;keep();paint()}catch(e){alert('Couldn’t change the site lock. Check your connection and try again.')}
+ };
+ paint();
+ try{flag=sharedDb().collection('book').doc('_site');flag.onSnapshot(s=>{if(s.metadata?.fromCache)return;shut=!!s.data()?.locked;keep();paint()},()=>{})}catch(e){}
+}
+gate();
 function show(){if(innerWidth<=700)$('page').scrollIntoView()}
 let writing=0,latest=null;
-const copy=q=>q.docs.map(d=>JSON.parse(JSON.stringify(d.data())));
+const copy=q=>q.docs.filter(d=>d.id!=='_site').map(d=>JSON.parse(JSON.stringify(d.data())));
 function read(c,live){return new Promise((res,rej)=>{let last,done;const finish=n=>{done=true;clearTimeout(t);res(n)};
  const t=setTimeout(()=>{if(last?.docs.length)finish(last);else $('status').textContent='Still reaching the saved book…'},10000);
  c.onSnapshot(n=>{last=n;if(n.metadata?.fromCache)return;if(!done)finish(n);else if(live&&!n.metadata?.hasPendingWrites)latest=n},e=>{clearTimeout(t);rej(e)})})}
