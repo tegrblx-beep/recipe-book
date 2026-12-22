@@ -39,10 +39,15 @@ textarea{font:inherit;color:inherit;background:var(--field);border:1px solid var
 #lock{position:fixed;left:12px;bottom:calc(12px + env(safe-area-inset-bottom,0px));z-index:9;box-shadow:0 4px 12px #0006}.book{margin-bottom:72px}
 .locked .grip,.locked .new,.locked .row>button,.locked .bar button,.locked .chips button,.locked [aria-label="New item"]{display:none}
 #books{display:flex;gap:6px;margin-bottom:14px}#books button{flex:1}
+dialog{background:var(--page);color:var(--ink);border:8px solid var(--cover);border-radius:10px;width:min(520px,94vw);max-height:85vh}dialog::backdrop{background:#0008}
+.recipe{border-bottom:1px dashed var(--line);padding:8px 0}.line{display:flex;flex-wrap:wrap;gap:8px;align-items:center;overflow-x:auto}
+.mini{display:grid;gap:2px}.mini span{width:44px;height:44px;border:1px solid var(--line);font-size:10px;line-height:1.1;overflow:hidden;overflow-wrap:anywhere}
+.locked .chips span,.locked .combo input,.locked .mc button{cursor:pointer}
 </style></head><body>
 <main class="book"><div class="pg left"><h1>My Recipe Book</h1><div id="books"><button data-mode="private">Private book</button><button data-mode="global">Global book</button></div><div class="toc" id="toc"></div></div>
 <div class="pg right"><div id="status">Opening the book…</div><div id="page"></div></div></main>
 <button id="lock"></button>
+<dialog id="info"></dialog>
 <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-app-compat.js"></script>
 <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore-compat.js"></script>
 <script>
@@ -220,6 +225,37 @@ function editor(s){
   h('button',{textContent:'Cancel',onclick:draw})));
  show();
 }
+function showInfo(name){
+ const made=[],uses=[];
+ for(const s of secs){
+  let k=s.boxes.findIndex(b=>b.sym==='='||b.sym==='→');
+  if(k<0)k=s.boxes.map(b=>!!b.item).lastIndexOf(true);
+  for(const r of s.rows){
+   const has=(b,i,out)=>b.item&&(i>=k)===out&&vals(r.v[b.id]).some(v=>v.trim()===name);
+   const card=()=>h('div',{className:'recipe'},h('small',{textContent:s.name}),h('div',{className:'line'},...s.boxes.flatMap(b=>{
+    const v=r.v[b.id];let part;
+    if(b.grid){part=h('div',{className:'mini'});part.style.gridTemplateColumns='repeat('+b.grid+',44px)';
+     for(let y=0;y<b.grid;y++)for(let x=0;x<b.grid;x++)part.append(h('span',{textContent:v?.['c'+y+'_'+x]||''}))}
+    else part=h('span',{textContent:vals(v).filter(Boolean).join(', ')||'?'});
+    return [...(b.sym?[h('b',{textContent:b.sym})]:[]),part]})));
+   if(s.boxes.some((b,i)=>has(b,i,true)))made.push(card());
+   if(s.boxes.some((b,i)=>has(b,i,false)))uses.push(card());
+  }
+ }
+ const d=$('info');
+ d.replaceChildren(h('h2',{textContent:name}),h('h3',{textContent:'How to make it'}),...(made.length?made:[h('p',{textContent:'No recipe makes this yet.'})]),h('h3',{textContent:'What it makes'}),...(uses.length?uses:[h('p',{textContent:'It isn’t used in any recipe yet.'})]),h('button',{textContent:'Close',onclick:()=>d.close()}));
+ if(!d.open)d.showModal();
+}
+document.addEventListener('click',e=>{
+ if(!locked)return;
+ const t=e.target;let name;
+ if(t.matches('.chips span'))name=t.firstChild.textContent;
+ else if(t.matches('.row .combo input'))name=t.value;
+ else if(t.matches('.row .mc button, .row .menu button'))name=t.textContent;
+ else return;
+ e.stopPropagation();closeMenus();
+ if(allItems().includes(name.trim()))showInfo(name.trim());
+},true);
 function show(){if(innerWidth<=700)$('page').scrollIntoView()}
 let writing=0,latest=null;
 const copy=q=>q.docs.map(d=>JSON.parse(JSON.stringify(d.data())));
@@ -233,7 +269,8 @@ setInterval(()=>{
 },1000);
 (async()=>{
  const paint=()=>{document.body.classList.toggle('locked',locked);$('lock').textContent=locked?'🔒 Editing off':'✏️ Editing on';$('lock').ariaPressed=!locked};
- new MutationObserver(()=>document.querySelectorAll('#page .row').forEach(e=>{e.inert=locked})).observe($('page'),{childList:true,subtree:true});
+ new MutationObserver(()=>document.querySelectorAll('#page .row').forEach(e=>{e.querySelectorAll('input,textarea,select,.stars button').forEach(x=>{if(x.closest('.menu'))return;
+   if(x.matches('select,.stars button,[type=checkbox],[type=color]'))x.disabled=locked;else x.readOnly=locked})})).observe($('page'),{childList:true,subtree:true});
  $('lock').onclick=()=>{
   if(locked){const typed=prompt('Password to turn editing on:');if(typed===null)return;if(typed!=='CLAUDEHELPEDME'){alert('Wrong password');return}}
   locked=!locked;try{localStorage.setItem('locked',locked?'1':'0')}catch(e){}paint();if(ready)draw()};paint();
